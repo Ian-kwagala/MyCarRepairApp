@@ -122,14 +122,19 @@ docker compose up --build              # PostgreSQL + API on http://localhost:40
 cd server && npm install && DATABASE_URL=postgres://… npm start
 ```
 
-**Deploy** (one-time, about 5 minutes): on render.com choose **New → Blueprint** and pick this repository.
-`render.yaml` creates the API and the database. The live API is `https://mycarrepair-api.onrender.com`
-(admin console at `/admin`); Render redeploys it on every push to `main`. Any Node host works too:
-`server/Dockerfile` builds from the repo root.
+**Deploy** (one-time, about 5 minutes): create a permanent free PostgreSQL database on **Neon** (`neon.tech`,
+region AWS Frankfurt to match the API — unlike Render's free Postgres, Neon's free tier does not expire after
+30 days), then on render.com choose **New → Blueprint**, pick this repository, and paste the Neon connection
+string into `DATABASE_URL` (plus your `ADMIN_PASSWORD`). The live API is `https://mycarrepair-api.onrender.com`
+(admin console at `/admin`); Render redeploys it on every push to `main`. If the database is ever unreachable,
+the server stays up, answers `503` on `/api/v1`, and shows the exact connection problem in `/admin` (external
+uptime monitors can check `/health?strict=1`). Any Node host works too: `server/Dockerfile` builds from the
+repo root.
 
-On Render's free plan the API sleeps after 15 minutes without traffic and takes up to a minute to wake. The
-apps allow for this: the first request after a quiet spell waits up to 75 seconds and shows "Connecting to
-MyCarRepair". An online mechanic's location updates keep the API awake. Move to a paid plan for real users.
+On Render's free plan the API sleeps after 15 minutes without traffic and takes up to a minute to wake (a free
+uptime monitor pinging `/health` every 5–10 minutes keeps it warm, or upgrade to Render's Starter plan). The
+apps allow for cold starts: the first request after a quiet spell waits up to 75 seconds and shows "Connecting
+to MyCarRepair". An online mechanic's location updates also keep the API awake.
 
 **The apps' server address:** the owner and mechanic apps use the live API by default (`app.config.ts`), and
 so do their online updates. `EXPO_PUBLIC_API_URL` points a build elsewhere, for example a local server

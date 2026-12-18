@@ -6,6 +6,7 @@ import helmet from 'helmet';
 
 import { adminRouter } from './admin/router';
 import { config } from './config';
+import { databaseStatus, requireDatabase } from './db';
 import { errorHandler } from './errors';
 import { serveMedia } from './media';
 import { serveReceipt } from './receipt';
@@ -29,11 +30,17 @@ export function createApp() {
   app.get('/', (_req, res) => {
     res.json({ name: 'MyCarRepair API', version: 'v1', docs: '/api/v1/config' });
   });
-  app.get('/health', (_req, res) => {
-    res.json({ ok: true });
+  // Liveness + database status. Always 200 while the process is up, so the host's health check doesn't restart the
+  // server in a loop during a database outage; `?strict=1` answers 503 when the database is down (uptime monitors).
+  // The detailed reason is only shown in /admin and the logs: it can mention hostnames.
+  app.get('/health', (req, res) => {
+    const db = databaseStatus();
+    const body = { ok: db.ready, database: { ok: db.ready, downSince: db.downSince, attempts: db.attempts } };
+    res.status(!db.ready && req.query.strict ? 503 : 200).json(body);
   });
 
   const v1 = express.Router();
+  v1.use(requireDatabase);
   v1.use('/auth', authRouter);
   v1.use(meRouter);
   v1.use('/vehicles', vehiclesRouter);
@@ -45,8 +52,8 @@ export function createApp() {
   });
   app.use('/api/v1', v1);
 
-  app.get('/media/:key', serveMedia);
-  app.get('/receipts/:id', serveReceipt);
+  app.get('/media/:key', requireDatabase, serveMedia);
+  app.get('/receipts/:id', requireDatabase, serveReceipt);
   app.use('/admin', adminRouter);
   app.use('/seller', sellerRouter);
 

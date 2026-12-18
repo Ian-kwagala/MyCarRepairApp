@@ -13,13 +13,22 @@ function required(name: string, fallback?: string): string {
 const isProd = process.env.NODE_ENV === 'production';
 const RENDER_SECRET_KEY = '/etc/secrets/firebase-key.json';
 
+const databaseUrl = required('DATABASE_URL', isProd ? undefined : 'postgres://postgres@127.0.0.1:5433/mycarrepair');
+
 /** Server settings, read once at start-up from environment variables. */
 export const config = {
   isProd,
   port: Number(process.env.PORT ?? 4000),
-  databaseUrl: required('DATABASE_URL', isProd ? undefined : 'postgres://postgres@127.0.0.1:5433/mycarrepair'),
-  /** Use DATABASE_SSL=true for managed Postgres that requires TLS (Render, Supabase, Neon…). */
-  databaseSsl: process.env.DATABASE_SSL === 'true',
+  databaseUrl,
+  /**
+   * TLS for managed Postgres (Neon, Supabase, external Render, Aiven). Enabled when DATABASE_SSL=true, or
+   * automatically for known cloud hosts unless DATABASE_SSL=false or the URL already specifies sslmode=.
+   */
+  databaseSsl:
+    process.env.DATABASE_SSL === 'true' ||
+    (process.env.DATABASE_SSL !== 'false' &&
+      !/[?&]sslmode=/i.test(databaseUrl) &&
+      /@[^/?]*\.(neon\.tech|supabase\.(co|com)|render\.com|aivencloud\.com)(:|\/|\?|$)/i.test(databaseUrl)),
   jwtSecret: required('JWT_SECRET', isProd ? undefined : 'dev-only-secret-change-me'),
   accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? '24h',
   refreshTokenDays: Number(process.env.REFRESH_TOKEN_DAYS ?? 30),

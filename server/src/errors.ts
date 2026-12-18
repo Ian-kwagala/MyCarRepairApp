@@ -6,6 +6,8 @@ import { ZodError } from 'zod';
 
 import { VIDEO_MAX_MB } from '@/constants/config';
 
+import { isDatabaseUnavailable, noteDatabaseFailure } from './db';
+
 /** Uniform error envelope: { error: { code, message } } with HTTP 400/401/403/404/409/422 (§6 task 8). */
 export class ApiError extends Error {
   constructor(
@@ -17,6 +19,7 @@ export class ApiError extends Error {
   }
 }
 
+/** Standard API error factories used across route handlers. */
 export const E = {
   validation: (msg: string) => new ApiError(400, 'VALIDATION_ERROR', msg),
   unauthorized: (msg = 'Please sign in again.') => new ApiError(401, 'UNAUTHORIZED', msg),
@@ -27,6 +30,7 @@ export const E = {
   tooMany: (msg: string) => new ApiError(429, 'RATE_LIMITED', msg),
 };
 
+/** Central Express error handler: maps known errors to JSON envelopes and marks the database down on DB connection drops. */
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof ApiError) {
     res.status(err.status).json({ error: { code: err.code, message: err.message } });
@@ -49,6 +53,14 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   }
   if (err?.type === 'entity.parse.failed') {
     res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Malformed JSON body.' } });
+    return;
+  }
+  if (isDatabaseUnavailable(err)) {
+    noteDatabaseFailure(err);
+    res
+      .status(503)
+      .set('Retry-After', '30')
+      .json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'MyCarRepair is temporarily unavailable. Please try again in a few minutes.' } });
     return;
   }
   console.error(err);

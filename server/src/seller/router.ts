@@ -17,7 +17,7 @@ import { chips, empty, esc, fmtDate, fmtDateTime, frame, icon, num, pill, plainP
 import { mediaSrc, pick, str } from '../admin/common';
 import { hashPassword, verifyPassword } from '../auth';
 import { config } from '../config';
-import { one, pool, query, tx } from '../db';
+import { databaseStatus, one, pool, query, tx } from '../db';
 import { filesOf, storeFiles, upload } from '../media';
 import { keptPhotos, parseProduct, productForm, productToForm, splitCsv } from '../product-form';
 import { clearSellerCookie, linesToPrepare, requireSeller, sellerBalances, setSellerCookie, type SellerLine } from '../sellers';
@@ -35,6 +35,25 @@ const SCRIPT = readFileSync(new URL('../admin/admin.js', import.meta.url), 'utf8
 
 sellerRouter.get('/assets/portal.js', (_req, res) => {
   res.type('application/javascript').send(SCRIPT);
+});
+
+// Show a friendly page instead of failing queries while the database is down.
+sellerRouter.use((_req, res, next) => {
+  if (databaseStatus().ready) {
+    next();
+    return;
+  }
+  res
+    .status(503)
+    .set('Retry-After', '30')
+    .send(
+      plainPage({
+        title: 'Temporarily unavailable',
+        site: SITE,
+        body: '<p class="muted" style="margin:0">MyCarRepair Sellers is temporarily unavailable while we reconnect to our database. Please try again in a few minutes.</p>',
+        script: SCRIPT_PATH,
+      }),
+    );
 });
 
 // ── Signing up and in ────────────────────────────────────────────────────────────────────────────────

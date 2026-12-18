@@ -9,7 +9,7 @@ import { DEFAULT_JOB_STEPS, JOB_STEP_MAX, MAX_JOB_STEPS } from '@/constants/conf
 import { parseFeedback } from '@/utils/jobs';
 
 import { config } from '../config';
-import { one, query, tx } from '../db';
+import { databaseStatus, one, query, tx } from '../db';
 import { fcmEnabled } from '../fcm';
 import { jobStepsTable, serviceFee } from '../jobs';
 import { isVideoPath } from '../mappers';
@@ -80,12 +80,40 @@ const auth: RequestHandler = (req, res, next) => {
 };
 adminRouter.use(auth);
 
-adminRouter.use('/shop', adminShopRouter);
-
 const SCRIPT = readFileSync(new URL('./admin.js', import.meta.url), 'utf8');
 adminRouter.get('/assets/admin.js', (_req, res) => {
   res.type('application/javascript').send(SCRIPT);
 });
+
+// While PostgreSQL is unreachable, explain what failed and keep refreshing instead of crashing or hanging.
+adminRouter.use((_req, res, next) => {
+  const db = databaseStatus();
+  if (db.ready) {
+    next();
+    return;
+  }
+  const since = db.downSince ? `${fmtDateTime(new Date(db.downSince))} (${ago(new Date(db.downSince))})` : 'Since startup';
+  const body = `<div class="notice warn" role="alert">${icon('triangle-alert')}The API server is running, but it cannot reach its PostgreSQL database. Both mobile apps are temporarily unavailable until the database connects.</div>
+<section class="card"><div class="card-h"><h2>Database connection problem</h2>${pill('Disconnected', 'danger')}</div><div class="card-b">
+<p style="margin:0 0 12px" class="strong">${esc(db.error ?? 'Connecting to PostgreSQL…')}</p>
+<p class="muted small" style="margin:0 0 14px">Outage started: <b>${esc(since)}</b> · Connection attempts: <b>${num(db.attempts)}</b> · This page checks again automatically every 15 seconds.</p>
+<p class="muted" style="margin:0">To fix on Render: open <b>mycarrepair-api → Environment</b>, set <b>DATABASE_URL</b> to a running PostgreSQL database (for hosted databases such as Neon or Supabase, also set <b>DATABASE_SSL=true</b>), and save. As soon as PostgreSQL answers, the server creates any missing tables and resumes automatically.</p>
+</div></section>`;
+  res
+    .status(503)
+    .send(
+      page({
+        title: 'Database unavailable',
+        active: '/admin',
+        counts: { pending: 0, resets: 0, openSos: 0, orders: 0, listings: 0, sellers: 0 },
+        subtitle: 'Waiting for PostgreSQL to respond.',
+        refreshSeconds: 15,
+        body,
+      }),
+    );
+});
+
+adminRouter.use('/shop', adminShopRouter);
 
 // ── Shared helpers ──────────────────────────────────────────────────────────────────────────────────
 
@@ -629,6 +657,7 @@ adminRouter.get('/settings', async (req, res) => {
       ? `Phones get SOS alerts and job updates even when the app is closed. ${num(devices)} phone${devices === 1 ? '' : 's'} registered. Open an account to send it a test notification.`
       : 'Alerts only reach phones while the app is open. To turn them on, add the Firebase key on Render: mycarrepair-api → Environment → <b>Add Secret File</b>, filename <b>firebase-key.json</b>, paste the key file\'s contents.'
   }</p></div></section>
+<section class="card"><div class="card-h"><h2>Database</h2>${pill('Connected', 'success')}</div><div class="card-b"><p class="muted" style="margin:0">PostgreSQL is connected and the schema is up to date. If the database ever goes offline, this console stays up and shows the reason here instead of crashing. Uptime monitors can check <b>/health?strict=1</b> (returns HTTP 503 when PostgreSQL is down).</p></div></section>
 <section class="card"><div class="card-b"><h2>Signing in</h2><p class="muted" style="margin:6px 0 0">This console uses the <b>ADMIN_PASSWORD</b> set on Render (mycarrepair-api → Environment). Change it there to change the password; the server restarts with the new one.</p></div></section>
 </div></div>`;
   res.send(page({ title: 'Settings', active: '/admin/settings', counts, maintenance, notice: str(req.query.notice), body, subtitle: 'Values the apps read when they start.' }));
