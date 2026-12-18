@@ -7,6 +7,7 @@ import type { RealtimeEvent, RealtimePayload } from '@/models';
 
 import { loadUser, verifyAccessToken } from './auth';
 import { config } from './config';
+import { databaseStatus, isDatabaseUnavailable, noteDatabaseFailure } from './db';
 import { sendPush } from './push';
 
 let io: Server | null = null;
@@ -19,6 +20,12 @@ const connected = new Map<number, number>(); // userId → open sockets
 export function attachRealtime(server: HttpServer) {
   io = new Server(server, { cors: { origin: config.corsOrigins.includes('*') ? '*' : config.corsOrigins } });
   io.use(async (socket, next) => {
+    // Report 'unavailable' (not 'unauthorized') while PostgreSQL is down so the app reconnects quietly instead
+    // of assuming its access token expired.
+    if (!databaseStatus().ready) {
+      next(new Error('unavailable'));
+      return;
+    }
     try {
       const token = (socket.handshake.auth as { token?: string })?.token;
       if (!token) throw new Error('missing token');
@@ -26,7 +33,12 @@ export function attachRealtime(server: HttpServer) {
       if (!user || user.status === 'suspended') throw new Error('not allowed');
       socket.data.userId = user.id;
       next();
-    } catch {
+    } catch (e) {
+      if (isDatabaseUnavailable(e)) {
+        noteDatabaseFailure(e);
+        next(new Error('unavailable'));
+        return;
+      }
       next(new Error('unauthorized'));
     }
   });

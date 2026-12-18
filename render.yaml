@@ -1,6 +1,7 @@
-# Render Blueprint: the MyCarRepair API + PostgreSQL. On render.com: New → Blueprint → pick this repository.
-# Free plans are fine for a pilot (the API sleeps after 15 min idle; free databases expire after 30 days);
-# use "starter" plans for real users.
+# Render Blueprint: the MyCarRepair API. On render.com: New → Blueprint → pick this repository.
+# Uses an external PostgreSQL URL (DATABASE_URL, e.g. a permanent free Neon project in AWS Frankfurt so it never
+# expires after 30 days like Render's free Postgres). Render's free web plan sleeps after 15 min without traffic;
+# upgrade `plan: starter` (or point a free uptime monitor at /health?strict=1) to keep it warm.
 services:
   - type: web
     name: mycarrepair-api
@@ -16,15 +17,8 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: DATABASE_URL
-        fromDatabase:
-          name: mycarrepair-db
-          property: connectionString
+        sync: false # Set in Render → mycarrepair-api → Environment (e.g. Neon PostgreSQL connection string)
       - key: JWT_SECRET
         generateValue: true
       - key: ADMIN_PASSWORD
-        sync: false # Render asks for it when you create the Blueprint
-databases:
-  - name: mycarrepair-db
-    plan: free
-    region: frankfurt
-    databaseName: mycarrepair
+        sync: false # Set in Render → mycarrepair-api → Environment
